@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>建設業 資金繰り表</title>
+<style>
+  :root{
+    --bg:#f4f6f8; --card:#ffffff; --border:#dde3e8; --text:#222;
+    --sub:#667; --accent:#2563eb; --green:#16a34a; --red:#dc2626;
+    --header-bg:#1f2937; --section-bg:#ddebf7; --total-bg:#f2f2f2; --alert-bg:#ffc7ce;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic",sans-serif;
+    background:var(--bg); color:var(--text);
+  }
+  header{
+    background:#111827; color:#fff; padding:18px 28px;
+    display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;
+  }
+  header h1{font-size:18px; margin:0; font-weight:600;}
+  header .actions button{margin-left:8px;}
+  .container{max-width:100%; margin:0 auto; padding:24px;}
+  .tabs{display:flex; gap:8px; margin-bottom:20px;}
+  .tab-btn{
+    padding:10px 18px; border:1px solid var(--border); background:var(--card);
+    border-radius:8px; cursor:pointer; font-size:14px; color:var(--sub); font-weight:600;
+  }
+  .tab-btn.active{background:var(--accent); color:#fff; border-color:var(--accent);}
+  .panel{display:none;}
+  .panel.active{display:block;}
+  .card{
+    background:var(--card); border:1px solid var(--border); border-radius:12px;
+    padding:20px; margin-bottom:20px;
+  }
+  .card h2{margin:0 0 14px; font-size:16px;}
+  .table-scroll{overflow-x:auto;}
+  table{border-collapse:collapse; font-size:13px; background:var(--card); min-width:1100px; width:100%;}
+  th,td{border:1px solid var(--border); padding:6px 8px; white-space:nowrap;}
+  th{background:var(--header-bg); color:#fff; font-weight:600; text-align:center; position:sticky; top:0; z-index:2;}
+  td.label{ text-align:left; font-weight:600; background:#fafbfc; position:sticky; left:0; z-index:1; min-width:190px; }
+  tr.section-row td{background:var(--section-bg); font-weight:700;}
+  tr.total-row td{background:var(--total-bg); font-weight:700;}
+  td.computed{ text-align:right; font-variant-numeric:tabular-nums; color:#000; }
+  td.computed.neg{ color:var(--red); }
+  td.shortfall{ background:var(--alert-bg) !important; }
+  td.judge{ text-align:center; font-weight:700; }
+  input,select{
+    border:1px solid var(--border); border-radius:6px; padding:6px 8px; font-size:13px;
+    width:100%; background:#fff;
+  }
+  .row-form{display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; margin-bottom:14px;}
+  .row-form .field{display:flex; flex-direction:column; gap:4px;}
+  .row-form .field label{font-size:11px; color:var(--sub);}
+  button{
+    background:var(--accent); color:#fff; border:none; border-radius:6px;
+    padding:8px 14px; font-size:13px; cursor:pointer; font-weight:600;
+  }
+  button.secondary{background:#fff; color:var(--accent); border:1px solid var(--accent);}
+  button.danger{background:#fff; color:var(--red); border:1px solid var(--red); padding:4px 10px;}
+  button.small{padding:4px 10px; font-size:12px;}
+  .pay-list{display:flex; flex-direction:column; gap:6px; margin-top:8px;}
+  .pay-row{display:flex; gap:8px; align-items:center;}
+  .pay-row input[type=date]{width:150px;}
+  .pay-row input[type=number]{width:140px;}
+  .muted{color:var(--sub); font-size:12px;}
+  .toolbar{display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;}
+  .small-muted{font-size:11px; color:var(--sub);}
+  .alert-banner{
+    background:#fef2f2; border:2px solid var(--red); border-radius:10px;
+    padding:14px 20px; margin-bottom:18px;
+  }
+  .alert-banner.ok{ background:#f0fdf4; border-color:var(--green); color:var(--green); font-weight:600; }
+  .alert-banner h3{margin:0 0 6px; color:var(--red); font-size:14px;}
+  .alert-banner ul{margin:0; padding-left:20px; font-size:13px; line-height:1.6;}
+  .balance-field{display:flex; gap:10px; align-items:center; margin-bottom:6px; flex-wrap:wrap;}
+  .balance-field label{font-size:13px; font-weight:600; color:var(--sub);}
+  .balance-field input{width:220px;}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🏗️ 建設業 資金繰り表</h1>
+  <div class="actions">
+    <button class="secondary" id="exportBtn">JSON書き出し</button>
+    <button class="secondary" id="importBtn">JSON読み込み</button>
+    <input type="file" id="importFile" accept="application/json" style="display:none;">
+  </div>
+</header>
+
+<div class="container">
+
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="summary">📊 集計</button>
+    <button class="tab-btn" data-tab="projects">🏢 案件入力</button>
+    <button class="tab-btn" data-tab="fixed">💴 費用入力</button>
+  </div>
+
+  <!-- 集計（自動計算のみ／編集不可） -->
+  <div class="panel active" id="panel-summary">
+    <div class="card">
+      <div class="balance-field">
+        <label>現在の手元資金（円）</label>
+        <input id="initBalance" type="number" placeholder="例）5000000">
+        <span class="muted">この金額を起点に、将来12ヶ月の資金残高を計算します</span>
+      </div>
+    </div>
+    <div id="alertArea"></div>
+    <div class="card">
+      <div class="toolbar">
+        <h2 style="margin:0;">月別資金繰り表（集計）</h2>
+        <span class="small-muted">数値の入力は「案件入力」「費用入力」タブで行ってください</span>
+      </div>
+      <div class="table-scroll">
+        <table id="cfTable"></table>
+      </div>
+    </div>
+  </div>
+
+  <!-- 案件入力 -->
+  <div class="panel" id="panel-projects">
+    <div class="card">
+      <h2>工事案件の登録</h2>
+      <div class="row-form">
+        <div class="field"><label>案件名</label><input id="p-name" placeholder="例）〇〇マンション新築工事"></div>
+        <div class="field"><label>受注金額（円）</label><input id="p-amount" type="number" placeholder="10000000"></div>
+        <div class="field"><label>備考</label><input id="p-note" placeholder="任意"></div>
+      </div>
+      <p class="muted" style="margin-bottom:8px;">入金予定（最大3回分・任意／空欄でも登録できます。後から追加もできます）</p>
+      <div class="row-form">
+        <div class="field"><label>1回目：予定日</label><input id="p-pay1-date" type="date"></div>
+        <div class="field"><label>1回目：金額（円）</label><input id="p-pay1-amount" type="number" placeholder="例）前受金"></div>
+        <div class="field"><label>1回目：名称</label><input id="p-pay1-label" placeholder="前受金"></div>
+      </div>
+      <div class="row-form">
+        <div class="field"><label>2回目：予定日</label><input id="p-pay2-date" type="date"></div>
+        <div class="field"><label>2回目：金額（円）</label><input id="p-pay2-amount" type="number"></div>
+        <div class="field"><label>2回目：名称</label><input id="p-pay2-label" placeholder="中間金"></div>
+      </div>
+      <div class="row-form">
+        <div class="field"><label>3回目：予定日</label><input id="p-pay3-date" type="date"></div>
+        <div class="field"><label>3回目：金額（円）</label><input id="p-pay3-amount" type="number"></div>
+        <div class="field"><label>3回目：名称</label><input id="p-pay3-label" placeholder="最終金"></div>
+      </div>
+      <div class="row-form">
+        <div class="field"><button id="p-add">案件を追加</button></div>
+      </div>
+      <p class="muted">案件を追加すると下の一覧に表示されます。4回目以降の入金や後からの編集は、各案件の「入金予定」欄で行えます。ここで登録した内容が「集計」タブに自動反映されます。</p>
+    </div>
+    <div id="projectList"></div>
+  </div>
+
+  <!-- 費用入力 -->
+  <div class="panel" id="panel-fixed">
+    <div class="card">
+      <h2>固定費の登録（毎月発生）</h2>
+      <div class="row-form">
+        <div class="field"><label>項目名</label><input id="f-name" placeholder="例）人件費"></div>
+        <div class="field"><label>月額（円）</label><input id="f-amount" type="number" placeholder="500000"></div>
+        <div class="field"><label>開始月</label><input id="f-start" type="month"></div>
+        <div class="field"><label>終了月（任意）</label><input id="f-end" type="month"></div>
+        <div class="field"><button id="f-add">固定費を追加</button></div>
+      </div>
+      <button class="secondary small" id="f-template">標準セットを一括追加</button>
+      <span class="muted">（人件費・外注費・リース・保険・事務所家賃）</span>
+    </div>
+    <div class="card">
+      <h2>固定費一覧</h2>
+      <div class="table-scroll"><table id="fixedTable"></table></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const STORAGE_KEY = "cashflow_construction_v3";
+const N_MONTHS = 12;
+
+function uid(){ return Math.random().toString(36).slice(2,10); }
+function yen(n){ return (n||0).toLocaleString('ja-JP',{maximumFractionDigits:0}); }
+function ym(dateStr){ return dateStr ? dateStr.slice(0,7) : ""; }
+function escapeHtml(s){
+  return (s||"").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+
+function loadData(){
+  try{
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if(raw){
+      const parsed = JSON.parse(raw);
+      if(parsed.projects && parsed.fixedCosts) return parsed;
+    }
+  }catch(e){}
+  return { initialBalance: 0, projects: [], fixedCosts: [] };
+}
+function saveData(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); render(); }
+
+let data = loadData();
+
+// ---------- Tabs ----------
+document.querySelectorAll(".tab-btn").forEach(btn=>{
+  btn.addEventListener("click", ()=>{
+    document.querySelectorAll(".tab-btn").forEach(b=>b.classList.remove("active"));
+    document.querySelectorAll(".panel").forEach(p=>p.classList.remove("active"));
+    btn.classList.add("active");
+    document.getElementById("panel-"+btn.dataset.tab).classList.add("active");
+  });
+});
+
+// ---------- Initial Balance (集計タブ) ----------
+document.getElementById("initBalance").addEventListener("change", e=>{
+  data.initialBalance = parseFloat(e.target.value) || 0;
+  saveData();
+});
+
+// ---------- 案件入力 ----------
+document.getElementById("p-add").addEventListener("click", ()=>{
+  const name = document.getElementById("p-name").value.trim();
+  const amount = parseFloat(document.getElementById("p-amount").value) || 0;
+  const note = document.getElementById("p-note").value.trim();
+  if(!name){ alert("案件名を入力してください"); return; }
+
+  const payments = [];
+  [1,2,3].forEach(n=>{
+    const date = document.getElementById(`p-pay${n}-date`).value;
+    const amt = parseFloat(document.getElementById(`p-pay${n}-amount`).value) || 0;
+    const label = document.getElementById(`p-pay${n}-label`).value.trim();
+    if(date || amt){
+      payments.push({ id: uid(), date, amount: amt, label });
+    }
+  });
+
+  data.projects.push({ id: uid(), name, amount, note, payments });
+  document.getElementById("p-name").value="";
+  document.getElementById("p-amount").value="";
+  document.getElementById("p-note").value="";
+  [1,2,3].forEach(n=>{
+    document.getElementById(`p-pay${n}-date`).value="";
+    document.getElementById(`p-pay${n}-amount`).value="";
+    document.getElementById(`p-pay${n}-label`).value="";
+  });
+  saveData();
+});
+
+function renderProjects(){
+  const container = document.getElementById("projectList");
+  if(data.projects.length === 0){
+    container.innerHTML = '<div class="card muted">登録された案件がありません。上のフォームから追加してください。</div>';
+    return;
+  }
+  container.innerHTML = data.projects.map(proj=>{
+    const totalPay = proj.payments.reduce((s,p)=>s+(p.amount||0),0);
+    const diff = proj.amount - totalPay;
+    const paymentsHtml = proj.payments.map(p=>`
+      <div class="pay-row" data-pid="${proj.id}" data-payid="${p.id}">
+        <input type="date" class="pay-date" value="${p.date||''}">
+        <input type="number" class="pay-amount" value="${p.amount||0}" placeholder="金額">
+        <input type="text" class="pay-label" value="${p.label||''}" placeholder="前受金/中間金/最終金等" style="width:160px;">
+        <button class="danger small pay-del">削除</button>
+      </div>
+    `).join("");
+    return `
+    <div class="card" data-projid="${proj.id}">
+      <div class="toolbar">
+        <h2 style="margin:0;">${escapeHtml(proj.name)} <span class="muted">（受注金額 ${yen(proj.amount)}円）</span></h2>
+        <button class="danger small proj-del">案件を削除</button>
+      </div>
+      ${proj.note ? `<p class="muted">${escapeHtml(proj.note)}</p>` : ""}
+      <h3 style="font-size:13px; margin:14px 0 6px;">入金予定（複数登録可）</h3>
+      <div class="pay-list">${paymentsHtml}</div>
+      <div style="margin-top:10px; display:flex; gap:8px;">
+        <button class="secondary small pay-add">＋ 入金予定を追加</button>
+        <span class="muted" style="align-self:center;">
+          入金予定合計：${yen(totalPay)}円　/　差額：<span class="${diff===0?'':'muted'}" style="color:${diff!==0?'#dc2626':'inherit'};font-weight:${diff!==0?'700':'400'};">${yen(diff)}円</span>
+        </span>
+      </div>
+    </div>`;
+  }).join("");
+
+  container.querySelectorAll(".proj-del").forEach(btn=>{
+    btn.addEventListener("click", e=>{
+      const id = e.target.closest("[data-projid]").dataset.projid;
+      if(confirm("この案件を削除しますか？")){
+        data.projects = data.projects.filter(p=>p.id!==id);
+        saveData();
+      }
+    });
+  });
+  container.querySelectorAll(".pay-add").forEach(btn=>{
+    btn.addEventListener("click", e=>{
+      const id = e.target.closest("[data-projid]").dataset.projid;
+      const proj = data.projects.find(p=>p.id===id);
+      proj.payments.push({ id: uid(), date:"", amount:0, label:"" });
+      saveData();
+    });
+  });
+  container.querySelectorAll(".pay-del").forEach(btn=>{
+    btn.addEventListener("click", e=>{
+      const row = e.target.closest(".pay-row");
+      const pid = row.dataset.pid, payid = row.dataset.payid;
+      const proj = data.projects.find(p=>p.id===pid);
+      proj.payments = proj.payments.filter(p=>p.id!==payid);
+      saveData();
+    });
+  });
+  container.querySelectorAll(".pay-row").forEach(row=>{
+    const pid = row.dataset.pid, payid = row.dataset.payid;
+    const proj = data.projects.find(p=>p.id===pid);
+    const pay = proj.payments.find(p=>p.id===payid);
+    row.querySelector(".pay-date").addEventListener("change", e=>{ pay.date = e.target.value; saveData(); });
+    row.querySelector(".pay-amount").addEventListener("change", e=>{ pay.amount = parseFloat(e.target.value)||0; saveData(); });
+    row.querySelector(".pay-label").addEventListener("change", e=>{ pay.label = e.target.value; saveData(); });
+  });
+}
+
+// ---------- 費用入力 ----------
+document.getElementById("f-add").addEventListener("click", ()=>{
+  const name = document.getElementById("f-name").value.trim();
+  const amount = parseFloat(document.getElementById("f-amount").value) || 0;
+  const start = document.getElementById("f-start").value;
+  const end = document.getElementById("f-end").value;
+  if(!name){ alert("項目名を入力してください"); return; }
+  data.fixedCosts.push({ id: uid(), name, amount, start, end });
+  document.getElementById("f-name").value="";
+  document.getElementById("f-amount").value="";
+  document.getElementById("f-start").value="";
+  document.getElementById("f-end").value="";
+  saveData();
+});
+
+document.getElementById("f-template").addEventListener("click", ()=>{
+  const today = new Date();
+  const start = today.getFullYear()+"-"+String(today.getMonth()+1).padStart(2,"0");
+  const template = ["人件費","外注費","リース費","保険料","事務所家賃"];
+  template.forEach(name=>{
+    data.fixedCosts.push({ id: uid(), name, amount:0, start, end:"" });
+  });
+  saveData();
+});
+
+function renderFixed(){
+  const table = document.getElementById("fixedTable");
+  if(data.fixedCosts.length===0){
+    table.innerHTML = '<tr><td class="muted">固定費が登録されていません。</td></tr>';
+    return;
+  }
+  table.innerHTML = `
+    <tr><th>項目名</th><th>月額</th><th>開始月</th><th>終了月</th><th></th></tr>
+    ${data.fixedCosts.map(f=>`
+      <tr data-fid="${f.id}">
+        <td><input class="f-name-in" value="${escapeHtml(f.name)}"></td>
+        <td><input class="f-amount-in" type="number" value="${f.amount}" style="text-align:right;"></td>
+        <td><input class="f-start-in" type="month" value="${f.start||''}"></td>
+        <td><input class="f-end-in" type="month" value="${f.end||''}"></td>
+        <td><button class="danger small f-del">削除</button></td>
+      </tr>
+    `).join("")}
+  `;
+  table.querySelectorAll("tr[data-fid]").forEach(row=>{
+    const id = row.dataset.fid;
+    const f = data.fixedCosts.find(x=>x.id===id);
+    row.querySelector(".f-name-in").addEventListener("change", e=>{ f.name=e.target.value; saveData(); });
+    row.querySelector(".f-amount-in").addEventListener("change", e=>{ f.amount=parseFloat(e.target.value)||0; saveData(); });
+    row.querySelector(".f-start-in").addEventListener("change", e=>{ f.start=e.target.value; saveData(); });
+    row.querySelector(".f-end-in").addEventListener("change", e=>{ f.end=e.target.value; saveData(); });
+    row.querySelector(".f-del").addEventListener("click", ()=>{
+      data.fixedCosts = data.fixedCosts.filter(x=>x.id!==id);
+      saveData();
+    });
+  });
+}
+
+// ---------- 集計 ----------
+function monthList(){
+  const months = [];
+  const now = new Date();
+  for(let i=0;i<N_MONTHS;i++){
+    const d = new Date(now.getFullYear(), now.getMonth()+i, 1);
+    months.push({ key: d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"), label: `${d.getFullYear()}年${d.getMonth()+1}月` });
+  }
+  return months;
+}
+
+function fixedCostActiveInMonth(f, m){
+  if(f.start && m < f.start) return false;
+  if(f.end && m > f.end) return false;
+  return true;
+}
+
+function renderSummary(){
+  const months = monthList();
+  document.getElementById("initBalance").value = data.initialBalance || "";
+
+  // per-month sums
+  const inflowByProject = data.projects.map(proj=>{
+    const byMonth = {};
+    months.forEach(m=>{ byMonth[m.key] = 0; });
+    proj.payments.forEach(p=>{
+      const mk = ym(p.date);
+      if(mk in byMonth) byMonth[mk] += (p.amount||0);
+    });
+    return { name: proj.name, byMonth };
+  });
+  const outflowByItem = data.fixedCosts.map(f=>{
+    const byMonth = {};
+    months.forEach(m=>{ byMonth[m.key] = fixedCostActiveInMonth(f, m.key) ? (f.amount||0) : 0; });
+    return { name: f.name, byMonth };
+  });
+
+  const rows = months.map(m=>{
+    const inflowSum = inflowByProject.reduce((s,it)=>s+it.byMonth[m.key],0);
+    const outflowSum = outflowByItem.reduce((s,it)=>s+it.byMonth[m.key],0);
+    return { key:m.key, label:m.label, inflowSum, outflowSum, diff: inflowSum-outflowSum };
+  });
+  let balance = data.initialBalance || 0;
+  rows.forEach(r=>{
+    r.startBalance = balance;
+    balance += r.diff;
+    r.endBalance = balance;
+  });
+
+  // Table
+  let html = "<tr><th style='position:sticky;left:0;z-index:3;'>項目</th>";
+  months.forEach(m=> html += `<th>${m.label}</th>`);
+  html += "</tr>";
+
+  html += "<tr><td class='label'>前月末資金残高</td>";
+  rows.forEach(r=>{
+    html += `<td class="computed ${r.startBalance<0?'neg':''}">${yen(r.startBalance)}</td>`;
+  });
+  html += "</tr>";
+
+  html += `<tr class="section-row"><td class="label">入金の部</td>${months.map(()=>"<td></td>").join("")}</tr>`;
+  if(inflowByProject.length === 0){
+    html += `<tr><td class="label muted">（案件未登録）</td>${months.map(()=>"<td class='computed'>0</td>").join("")}</tr>`;
+  } else {
+    inflowByProject.forEach(it=>{
+      html += `<tr><td class="label">${escapeHtml(it.name)}</td>${months.map(m=>`<td class="computed">${yen(it.byMonth[m.key])}</td>`).join("")}</tr>`;
+    });
+  }
+  html += `<tr class="total-row"><td class="label">入金合計</td>${rows.map(r=>`<td class="computed">${yen(r.inflowSum)}</td>`).join("")}</tr>`;
+
+  html += `<tr class="section-row"><td class="label">支出の部（固定費）</td>${months.map(()=>"<td></td>").join("")}</tr>`;
+  if(outflowByItem.length === 0){
+    html += `<tr><td class="label muted">（固定費未登録）</td>${months.map(()=>"<td class='computed'>0</td>").join("")}</tr>`;
+  } else {
+    outflowByItem.forEach(it=>{
+      html += `<tr><td class="label">${escapeHtml(it.name)}</td>${months.map(m=>`<td class="computed">${yen(it.byMonth[m.key])}</td>`).join("")}</tr>`;
+    });
+  }
+  html += `<tr class="total-row"><td class="label">支出合計</td>${rows.map(r=>`<td class="computed">${yen(r.outflowSum)}</td>`).join("")}</tr>`;
+
+  html += `<tr class="total-row"><td class="label">当月差額（入金－支出）</td>${rows.map(r=>`<td class="computed ${r.diff<0?'neg':''}">${yen(r.diff)}</td>`).join("")}</tr>`;
+  html += `<tr class="total-row"><td class="label">翌月末資金残高</td>${rows.map(r=>`<td class="computed ${r.endBalance<0?'neg shortfall':''}">${yen(r.endBalance)}</td>`).join("")}</tr>`;
+  html += `<tr><td class="label">資金ショート判定</td>${rows.map(r=>`<td class="judge ${r.endBalance<0?'shortfall':''}">${r.endBalance<0?'⚠️借入検討':'OK'}</td>`).join("")}</tr>`;
+
+  document.getElementById("cfTable").innerHTML = html;
+
+  // Alert banner
+  const shortfalls = rows.filter(r=>r.endBalance<0);
+  const alertArea = document.getElementById("alertArea");
+  if(shortfalls.length>0){
+    const first = shortfalls[0];
+    alertArea.innerHTML = `
+      <div class="alert-banner">
+        <h3>⚠️ 資金ショートの警告（借入等の検討が必要です）</h3>
+        <ul>
+          ${shortfalls.map(r=>`<li><strong>${r.label}</strong>：翌月末資金残高が <strong>${yen(r.endBalance)}円</strong> となり不足します（不足額 ${yen(-r.endBalance)}円）</li>`).join("")}
+        </ul>
+        <p style="margin:8px 0 0; font-size:12px; color:#667;">最初に資金ショートするのは <strong>${first.label}</strong> です。それまでに ${yen(-first.endBalance)}円以上の借入や入金前倒しの調整を検討してください。</p>
+      </div>`;
+  } else {
+    alertArea.innerHTML = `<div class="alert-banner ok">✅ 今後12ヶ月は資金ショートの見込みはありません。</div>`;
+  }
+}
+
+// ---------- Export / Import ----------
+document.getElementById("exportBtn").addEventListener("click", ()=>{
+  const blob = new Blob([JSON.stringify(data, null, 2)], {type:"application/json"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = "cashflow_data.json";
+  a.click();
+  URL.revokeObjectURL(url);
+});
+document.getElementById("importBtn").addEventListener("click", ()=>{
+  document.getElementById("importFile").click();
+});
+document.getElementById("importFile").addEventListener("change", e=>{
+  const file = e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = ()=>{
+    try{
+      const parsed = JSON.parse(reader.result);
+      if(parsed.projects && parsed.fixedCosts){
+        data = parsed;
+        saveData();
+      } else {
+        alert("ファイル形式が正しくありません");
+      }
+    }catch(err){
+      alert("読み込みに失敗しました: " + err.message);
+    }
+  };
+  reader.readAsText(file);
+});
+
+// ---------- Render All ----------
+function render(){
+  renderProjects();
+  renderFixed();
+  renderSummary();
+}
+render();
+</script>
+</body>
+</html>
